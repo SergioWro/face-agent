@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>סוכן זיהוי פנים בזמן אמת</title>
+
+    <!-- PWA Manifest משובץ כ-Data URL -->
+    <link rel="manifest" href="data:application/manifest+json;utf8,%7B%22name%22%3A%22%D7%A1%D7%95%D7%9B%D7%9F%20%D7%96%D7%99%D7%94%D7%95%D7%99%20%D7%A4%D7%A0%D7%99%D7%9D%22%2C%22short_name%22%3A%22%D7%96%D7%99%D7%94%D7%95%D7%99%20%D7%A4%D7%A0%D7%99%D7%9D%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230f172a%22%2C%22theme_color%22%3A%22%230f172a%22%7D">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Font: Heebo / Inter for crisp Hebrew -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+    <!-- face-api.js CDN (גרסת vladmandic היציבה והמהירה) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Heebo', system-ui, -apple-system, sans-serif;
+            background-color: #090d16;
+            color: #f8fafc;
+            overscroll-behavior-y: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* התאמה למצלמה קדמית (מראה) */
+        .mirror-video {
+            transform: scaleX(-1);
+        }
+        /* אנימציית פולס לכפתור הקלטה */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .listening-pulse {
+            animation: pulse-ring 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="h-[100dvh] w-screen overflow-hidden flex flex-col bg-slate-950 select-none">
+
+    <!-- כותרת עליונה (Header) -->
+    <header class="z-20 flex items-center justify-between px-4 py-3 bg-slate-900/85 backdrop-blur-md border-b border-slate-800/80 shadow-lg">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center shadow-md shadow-indigo-500/20">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 9V5a2 2 0 012-2h4m6 0h4a2 2 0 012 2v4m0 6v4a2 2 0 01-2 2h-4m-6 0H5a2 2 0 01-2-2v-4m6-3a3 3 0 116 0 3 3 0 01-6 0z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base font-bold leading-tight text-white">סוכן זיהוי פנים</h1>
+                <p id="statusSubtitle" class="text-xs text-amber-400 font-medium">טוען מודלים...</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- כפתור השתקה / הפעלת קול -->
+            <button id="toggleSoundBtn" title="השתק / הפעל הכרזה קולית"
+                class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition text-slate-200 border border-slate-700">
+                <svg id="soundOnIcon" class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+                </svg>
+                <svg id="soundOffIcon" class="w-5 h-5 text-rose-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+                </svg>
+            </button>
+
+            <!-- כפתור החלפת מצלמה -->
+            <button id="switchCameraBtn" title="החלף מצלמה"
+                class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition text-slate-200 border border-slate-700">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+            </button>
+
+            <!-- כפתור ניהול אנשים שמורים -->
+            <button id="openPeopleBtn" title="אנשים שמורים"
+                class="relative p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition text-slate-200 border border-slate-700">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+                <span id="peopleCountBadge" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-500 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- אזור המצלמה והקנבס -->
+    <main class="relative flex-1 w-full bg-black overflow-hidden flex items-center justify-center">
+        <video id="videoFeed" autoplay playsinline muted class="w-full h-full object-cover"></video>
+        <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+        <!-- שכבת טעינה ראשונית -->
+        <div id="loadingOverlay" class="absolute inset-0 z-30 bg-slate-950/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-16 h-16 border-4 border-indigo-500/30 border-t-indigo-400 rounded-full animate-spin mb-5"></div>
+            <h2 class="text-xl font-bold text-white mb-2">מאתחל את סוכן ה-AI...</h2>
+            <p id="loadingStepText" class="text-sm text-slate-400 max-w-xs">מוריד מודלים לזיהוי תווי פנים (מתבצע מקומית בדפדפן שלך)</p>
+        </div>
+
+        <!-- הודעת Toast צפה להתראות ומשוב -->
+        <div id="toastBox" class="absolute top-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-slate-700/80 text-white text-sm font-medium shadow-2xl transition-all duration-300 opacity-0 pointer-events-none -translate-y-2 max-w-[90%] text-center">
+            הודעה
+        </div>
+
+        <!-- באנר מצב האזנה לדיבור -->
+        <div id="listeningBanner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 px-5 py-3 rounded-2xl bg-rose-600/95 text-white shadow-xl flex items-center gap-3 backdrop-blur-md">
+            <span class="w-3 h-3 rounded-full bg-white animate-ping"></span>
+            <span class="font-bold text-sm">מקשיב... אמור עכשיו את השם</span>
+        </div>
+    </main>
+
+    <!-- פאנל שליטה תחתון -->
+    <footer class="z-20 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/80 px-4 pt-3 pb-5 shadow-2xl">
+        <div class="max-w-md mx-auto flex flex-col gap-2.5">
+            <!-- כפתור ראשי ללימוד אדם חדש בדיבור -->
+            <button id="enrollVoiceBtn" disabled
+                class="w-full py-4 px-5 rounded-2xl bg-gradient-to-l from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none transition-all shadow-lg shadow-indigo-900/40 flex items-center justify-center gap-3 text-white font-bold text-lg">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8"/>
+                </svg>
+                <span>למד פנים (אמור שם)</span>
+            </button>
+
+            <!-- כפתור משני להקלדה ידנית במקרה של רעש/חוסר הרשאת מיקרופון -->
+            <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+                <button id="enrollTextBtn" class="underline hover:text-indigo-300 transition py-1">
+                    או הקלד שם ידנית
+                </button>
+                <span id="faceCounterText">לא זוהו פנים כרגע</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- חלון (Modal) להזנת/עריכת שם ידנית -->
+    <div id="nameModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-5 shadow-2xl">
+            <h3 class="text-lg font-bold text-white mb-1">שמירת אדם חדש</h3>
+            <p id="nameModalSubtitle" class="text-xs text-slate-400 mb-4">הזן את שם האדם שתווי פניו נלכדו כעת:</p>
+            <input id="manualNameInput" type="text" placeholder="לדוגמה: דני, נועה..." autocomplete="off"
+                class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400 mb-4 text-base">
+            <div class="flex items-center gap-2">
+                <button id="confirmSaveNameBtn" class="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition">שמור פנים</button>
+                <button id="cancelNameModalBtn" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition">ביטול</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- מגירה/חלון לניהול אנשים שמורים -->
+    <div id="peopleModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="w-full max-w-md bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[85dvh] flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-bold text-white">אנשים שמורים במכשיר</h3>
+                <button id="closePeopleModalBtn" class="p-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="bg-slate-800/60 border border-slate-700/70 rounded-2xl p-3 mb-4 text-xs text-slate-300 leading-relaxed">
+                🔒 <strong>פרטיות מלאה:</strong> כל תווי הפנים נשמרים מקומית בדפדפן שלך בלבד (<span class="font-mono">localStorage</span>) ולא נשלחים לשום שרת. נדרש חיבור <strong>HTTPS</strong> באנדרואיד כדי לאפשר גישה למצלמה ולמיקרופון.
+            </div>
+
+            <div id="peopleListContainer" class="flex-1 overflow-y-auto space-y-2 mb-4 pr-1">
+                <!-- הרשימה תמולא דינמית -->
+            </div>
+
+            <div class="flex items-center gap-2 pt-2 border-t border-slate-800">
+                <button id="clearAllPeopleBtn" class="w-full py-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 font-bold text-sm transition">
+                    מחק את כל הזיכרון
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- הגדרות קבועות ---
+        const STORAGE_KEY = 'face_agent_saved_people_v1';
+        const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+        const MATCH_THRESHOLD = 0.55; // סף דמיון אוקלידי (נמוך יותר = מחמיר יותר)
+        const ANNOUNCE_COOLDOWN_MS = 7000; // השהיה בין הכרזות קוליות לאותו אדם (7 שניות)
+
+        // --- משתני מצב (State) ---
+        let modelsLoaded = false;
+        let currentStream = null;
+        let facingMode = 'environment'; // ברירת מחדל: מצלמה אחורית להצבעה על אנשים
+        let savedPeople = []; // [{ name: string, descriptors: number[][] }]
+        let faceMatcher = null;
+        let soundEnabled = true;
+        let isListening = false;
+        let lastAnnounced = {}; // { [name]: timestamp }
+        let lastCapturedDescriptor = null; // שומר את הפנים שנלכדו בשניית הלחיצה
+        let isProcessingFrame = false;
+
+        // --- אלמנטים מה-DOM ---
+        const video = document.getElementById('videoFeed');
+        const canvas = document.getElementById('overlayCanvas');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const loadingStepText = document.getElementById('loadingStepText');
+        const statusSubtitle = document.getElementById('statusSubtitle');
+        const faceCounterText = document.getElementById('faceCounterText');
+        const enrollVoiceBtn = document.getElementById('enrollVoiceBtn');
+        const enrollTextBtn = document.getElementById('enrollTextBtn');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+        const toggleSoundBtn = document.getElementById('toggleSoundBtn');
+        const soundOnIcon = document.getElementById('soundOnIcon');
+        const soundOffIcon = document.getElementById('soundOffIcon');
+        const listeningBanner = document.getElementById('listeningBanner');
+        const toastBox = document.getElementById('toastBox');
+
+        // Modals
+        const nameModal = document.getElementById('nameModal');
+        const manualNameInput = document.getElementById('manualNameInput');
+        const confirmSaveNameBtn = document.getElementById('confirmSaveNameBtn');
+        const cancelNameModalBtn = document.getElementById('cancelNameModalBtn');
+        const openPeopleBtn = document.getElementById('openPeopleBtn');
+        const peopleModal = document.getElementById('peopleModal');
+        const closePeopleModalBtn = document.getElementById('closePeopleModalBtn');
+        const peopleListContainer = document.getElementById('peopleListContainer');
+        const peopleCountBadge = document.getElementById('peopleCountBadge');
+        const clearAllPeopleBtn = document.getElementById('clearAllPeopleBtn');
+
+        // --- פונקציית עזר להצגת הודעות Toast ---
+        let toastTimer = null;
+        function showToast(message, duration = 3000) {
+            toastBox.textContent = message;
+            toastBox.classList.remove('opacity-0', '-translate-y-2', 'pointer-events-none');
+            toastBox.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastBox.classList.add('opacity-0', '-translate-y-2', 'pointer-events-none');
+                toastBox.classList.remove('opacity-100', 'translate-y-0');
+            }, duration);
+        }
+
+        // --- ניהול קול והקראה (Text-to-Speech) ---
+        function speakHebrew(text, force = false) {
+            if (!soundEnabled && !force) return;
+            if (!('speechSynthesis' in window)) return;
+
+            try {
+                // עצירת הקראות קודמות תקועות
+                if (force) window.speechSynthesis.cancel();
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'he-IL';
+                utterance.rate = 1.05;
+
+                // בחירת קול עברי אם קיים במכשיר
+                const voices = window.speechSynthesis.getVoices();
+                const heVoice = voices.find(v => v.lang && v.lang.startsWith('he'));
+                if (heVoice) utterance.voice = heVoice;
+
+                window.speechSynthesis.speak(utterance);
+            } catch (err) {
+                console.warn('TTS Error:', err);
+            }
+        }
+
+        // --- טעינת ושמירת אנשים ב-localStorage ---
+        function loadSavedPeople() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                savedPeople = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                savedPeople = [];
+            }
+            rebuildFaceMatcher();
+            updatePeopleUI();
+        }
+
+        function persistPeople() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(savedPeople));
+            } catch (e) {
+                showToast('שגיאה בשמירה לזיכרון המקומי');
+            }
+            rebuildFaceMatcher();
+            updatePeopleUI();
+        }
+
+        function rebuildFaceMatcher() {
+            if (!modelsLoaded || savedPeople.length === 0) {
+                faceMatcher = null;
+                return;
+            }
+            const labeledDescriptors = savedPeople.map(person => {
+                const descriptors = person.descriptors.map(arr => new Float32Array(arr));
+                return new faceapi.LabeledFaceDescriptors(person.name, descriptors);
+            });
+            faceMatcher = new faceapi.FaceMatcher(labeledDescriptors, MATCH_THRESHOLD);
+        }
+
+        function savePersonDescriptor(name, descriptorFloat32) {
+            const cleanName = name.trim();
+            if (!cleanName || !descriptorFloat32) return;
+
+            const descArray = Array.from(descriptorFloat32);
+            const existing = savedPeople.find(p => p.name === cleanName);
+
+            if (existing) {
+                existing.descriptors.push(descArray);
+                showToast(`הוספתי דגימה נוספת עבור ${cleanName} (${existing.descriptors.length})`);
+                speakHebrew(`עדכנתי את ${cleanName}`, true);
+            } else {
+                savedPeople.push({ name: cleanName, descriptors: [descArray] });
+                showToast(`למדתי את ${cleanName}!`);
+                speakHebrew(`למדתי את ${cleanName}`, true);
+            }
+
+            // איפוס Cooldown כדי לאפשר הכרזה מהירה בפעם הבאה
+            lastAnnounced[cleanName] = Date.now();
+            persistPeople();
+        }
+
+        function updatePeopleUI() {
+            peopleCountBadge.textContent = savedPeople.length;
+            peopleListContainer.innerHTML = '';
+
+            if (savedPeople.length === 0) {
+                peopleListContainer.innerHTML = `
+                    <div class="text-center py-8 text-slate-400 text-sm">
+                        עדיין לא נשמרו אנשים.<br>כוון את המצלמה אל אדם ולחץ "למד פנים".
+                    </div>`;
+                return;
+            }
+
+            savedPeople.forEach((person, idx) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between bg-slate-800/80 border border-slate-700/70 rounded-2xl px-4 py-3';
+                row.innerHTML = `
+                    <div>
+                        <div class="font-bold text-white text-sm">${person.name}</div>
+                        <div class="text-xs text-slate-400">${person.descriptors.length} דגימות פנים</div>
+                    </div>
+                    <button data-index="${idx}" class="delete-person-btn p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M8 7V4a1 1 0 011-1h6a1 1 0 011 1v3"/>
+                        </svg>
+                    </button>
+                `;
+                peopleListContainer.appendChild(row);
+            });
+
+            peopleListContainer.querySelectorAll('.delete-person-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const index = parseInt(btn.getAttribute('data-index'), 10);
+                    const removed = savedPeople.splice(index, 1)[0];
+                    persistPeople();
+                    showToast(`נמחק: ${removed.name}`);
+                });
+            });
+        }
+
+        // --- הפעלת מצלמה (WebRTC) ---
+        async function startCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+
+            try {
+                const constraints = {
+                    video: {
+                        facingMode: { ideal: facingMode },
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    },
+                    audio: false
+                };
+
+                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = currentStream;
+
+                if (facingMode === 'user') {
+                    video.classList.add('mirror-video');
+                } else {
+                    video.classList.remove('mirror-video');
+                }
+
+                await video.play();
+                resizeCanvas();
+            } catch (err) {
+                console.error('Camera Error:', err);
+                statusSubtitle.textContent = 'אין גישה למצלמה';
+                statusSubtitle.className = 'text-xs text-rose-400 font-medium';
+                showToast('נא לאשר גישה למצלמה ולוודא חיבור HTTPS', 5000);
+            }
+        }
+
+        function resizeCanvas() {
+            const rect = video.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // --- טעינת מודלי AI של face-api.js ---
+        async function loadModels() {
+            try {
+                loadingStepText.textContent = 'טוען מודל איתור פנים (TinyFaceDetector)...';
+                await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+
+                loadingStepText.textContent = 'טוען מודל נקודות ציון (Landmarks)...';
+                await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+
+                loadingStepText.textContent = 'טוען מודל זיהוי תווי פנים (Recognition)...';
+                await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+
+                modelsLoaded = true;
+                rebuildFaceMatcher();
+                statusSubtitle.textContent = 'פעיל • מזהה בזמן אמת';
+                statusSubtitle.className = 'text-xs text-emerald-400 font-medium';
+                enrollVoiceBtn.disabled = false;
+                loadingOverlay.classList.add('hidden');
+            } catch (err) {
+                console.error('Model Load Error:', err);
+                loadingStepText.textContent = 'שגיאה בטעינת המודלים. בדוק חיבור אינטרנט ורענן.';
+                statusSubtitle.textContent = 'שגיאת טעינה';
+                statusSubtitle.className = 'text-xs text-rose-400 font-medium';
+            }
+        }
+
+        // --- לולאת זיהוי בזמן אמת ---
+        async function detectionLoop() {
+            if (modelsLoaded && video.readyState >= 2 && !isProcessingFrame) {
+                isProcessingFrame = true;
+                try {
+                    const displaySize = { width: canvas.width, height: canvas.height };
+                    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+
+                    const detections = await faceapi
+                        .detectAllFaces(video, options)
+                        .withFaceLandmarks()
+                        .withFaceDescriptors();
+
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                    const resizedDetections = faceapi.resizeResults(detections, displaySize);
+                    faceCounterText.textContent = detections.length > 0
+                        ? `זוהו ${detections.length} פנים`
+                        : 'לא זוהו פנים כרגע';
+
+                    const now = Date.now();
+
+                    resizedDetections.forEach((det) => {
+                        let box = det.detection.box;
+                        // התאמת מיקום תיבה במצלמה קדמית (מראה)
+                        const drawX = facingMode === 'user'
+                            ? canvas.width - box.x - box.width
+                            : box.x;
+
+                        let label = 'לא מוכר';
+                        let color = '#f59e0b'; // כתום לאדם לא מוכר
+
+                        if (faceMatcher) {
+                            const match = faceMatcher.findBestMatch(det.descriptor);
+                            if (match.label !== 'unknown') {
+                                label = match.label;
+                                color = '#10b981'; // ירוק לאדם מוכר
+
+                                // הכרזה קולית עם Cooldown
+                                const lastTime = lastAnnounced[label] || 0;
+                                if (now - lastTime > ANNOUNCE_COOLDOWN_MS) {
+                                    lastAnnounced[label] = now;
+                                    speakHebrew(label);
+                                }
+                            }
+                        }
+
+                        // ציור מסגרת מודרנית מעוגלת
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.roundRect(drawX, box.y, box.width, box.height, 14);
+                        ctx.stroke();
+
+                        // ציור תגית שם מעל המסגרת
+                        ctx.font = 'bold 16px Heebo, sans-serif';
+                        const textWidth = ctx.measureText(label).width;
+                        const tagWidth = textWidth + 20;
+                        const tagHeight = 28;
+                        const tagX = drawX + (box.width - tagWidth) / 2;
+                        const tagY = Math.max(8, box.y - tagHeight - 8);
+
+                        ctx.fillStyle = color;
+                        ctx.beginPath();
+                        ctx.roundRect(tagX, tagY, tagWidth, tagHeight, 8);
+                        ctx.fill();
+
+                        ctx.fillStyle = '#0f172a';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(label, tagX + tagWidth / 2, tagY + tagHeight / 2 + 1);
+                    });
+                } catch (err) {
+                    console.warn('Detection error:', err);
+                } finally {
+                    isProcessingFrame = false;
+                }
+            }
+            requestAnimationFrame(detectionLoop);
+        }
+
+        // --- לכידת פנים נוכחיים ללימוד ---
+        async function captureCurrentFaceDescriptor() {
+            const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 });
+            const detection = await faceapi
+                .detectSingleFace(video, options)
+                .withFaceLandmarks()
+                .withFaceDescriptor();
+
+            if (!detection) {
+                showToast('לא זוהו פנים בפריים. קרב את המצלמה לאדם ונסה שוב.');
+                speakHebrew('לא רואה פנים', true);
+                return null;
+            }
+            return detection.descriptor;
+        }
+
+        // --- לימוד אדם חדש בדיבור (Web Speech API) ---
+        async function handleVoiceEnrollment() {
+            if (isListening || !modelsLoaded) return;
+
+            const descriptor = await captureCurrentFaceDescriptor();
+            if (!descriptor) return;
+            lastCapturedDescriptor = descriptor;
+
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                showToast('זיהוי דיבור לא נתמך בדפדפן זה – הזן את השם ידנית');
+                openNameModal();
+                return;
+            }
+
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'he-IL';
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onstart = () => {
+                isListening = true;
+                listeningBanner.classList.remove('hidden');
+                enrollVoiceBtn.classList.add('listening-pulse', 'from-rose-600', 'to-orange-500');
+            };
+
+            recognition.onresult = (event) => {
+                const spokenName = event.results[0][0].transcript;
+                if (spokenName && spokenName.trim()) {
+                    savePersonDescriptor(spokenName, lastCapturedDescriptor);
+                } else {
+                    openNameModal();
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.warn('Speech Recognition Error:', event.error);
+                if (event.error === 'not-allowed') {
+                    showToast('אין הרשאת מיקרופון – הזן את השם ידנית');
+                } else {
+                    showToast('לא הצלחתי לשמוע – הזן את השם ידנית');
+                }
+                openNameModal();
+            };
+
+            recognition.onend = () => {
+                isListening = false;
+                listeningBanner.classList.add('hidden');
+                enrollVoiceBtn.classList.remove('listening-pulse', 'from-rose-600', 'to-orange-500');
+            };
+
+            try {
+                recognition.start();
+            } catch (e) {
+                openNameModal();
+            }
+        }
+
+        function openNameModal() {
+            manualNameInput.value = '';
+            nameModal.classList.remove('hidden');
+            setTimeout(() => manualNameInput.focus(), 100);
+        }
+
+        // --- חיבור אירועי כפתורים ---
+        enrollVoiceBtn.addEventListener('click', handleVoiceEnrollment);
+
+        enrollTextBtn.addEventListener('click', async () => {
+            if (!modelsLoaded) return;
+            const descriptor = await captureCurrentFaceDescriptor();
+            if (!descriptor) return;
+            lastCapturedDescriptor = descriptor;
+            openNameModal();
+        });
+
+        confirmSaveNameBtn.addEventListener('click', () => {
+            const name = manualNameInput.value.trim();
+            if (!name) {
+                showToast('נא להזין שם');
+                return;
+            }
+            if (lastCapturedDescriptor) {
+                savePersonDescriptor(name, lastCapturedDescriptor);
+            }
+            nameModal.classList.add('hidden');
+        });
+
+        cancelNameModalBtn.addEventListener('click', () => {
+            nameModal.classList.add('hidden');
+        });
+
+        switchCameraBtn.addEventListener('click', async () => {
+            facingMode = facingMode === 'environment' ? 'user' : 'environment';
+            await startCamera();
+            showToast(facingMode === 'environment' ? 'מצלמה אחורית' : 'מצלמה קדמית');
+        });
+
+        toggleSoundBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundOnIcon.classList.toggle('hidden', !soundEnabled);
+            soundOffIcon.classList.toggle('hidden', soundEnabled);
+            showToast(soundEnabled ? 'הכרזות קוליות פעילות' : 'הכרזות קוליות מושתקות');
+        });
+
+        openPeopleBtn.addEventListener('click', () => {
+            updatePeopleUI();
+            peopleModal.classList.remove('hidden');
+        });
+
+        closePeopleModalBtn.addEventListener('click', () => {
+            peopleModal.classList.add('hidden');
+        });
+
+        clearAllPeopleBtn.addEventListener('click', () => {
+            savedPeople = [];
+            lastAnnounced = {};
+            persistPeople();
+            showToast('כל האנשים השמורים נמחקו');
+        });
+
+        // --- אתחול המערכת בטעינת הדף ---
+        window.addEventListener('load', async () => {
+            loadSavedPeople();
+            await startCamera();
+            await loadModels();
+            detectionLoop();
+        });
+    </script>
+</body>
+</html>
